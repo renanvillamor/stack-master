@@ -104,27 +104,22 @@ function placeOnTeams(
 /**
  * Seats `ids` (1 or 2 players) into `stack`. A pair prefers a single team
  * with room for both; otherwise falls back to filling team1 then team2 one
- * at a time, same as a solo move.
+ * at a time, same as a solo move. `preferTeam` (the empty slot the user
+ * tapped) is tried first when it has room, then the usual order applies.
  */
-function seatPlayersInStack(stack: Stack, ids: string[]) {
+function seatPlayersInStack(stack: Stack, ids: string[], preferTeam?: 1 | 2) {
+  const teams =
+    preferTeam === 2 ? [stack.team2, stack.team1] : [stack.team1, stack.team2];
   if (ids.length === 2) {
-    const room1 = 2 - stack.team1.playerIds.length;
-    const room2 = 2 - stack.team2.playerIds.length;
     // Caller must guarantee one team has room for both — a pair is never
     // split across teams just because there are 2 free seats total.
-    if (room1 >= 2) {
-      stack.team1.playerIds.push(...ids);
-    } else if (room2 >= 2) {
-      stack.team2.playerIds.push(...ids);
-    }
+    const team = teams.find((t) => 2 - t.playerIds.length >= 2);
+    team?.playerIds.push(...ids);
     return;
   }
   for (const id of ids) {
-    if (stack.team1.playerIds.length < 2) {
-      stack.team1.playerIds.push(id);
-    } else if (stack.team2.playerIds.length < 2) {
-      stack.team2.playerIds.push(id);
-    }
+    const team = teams.find((t) => t.playerIds.length < 2);
+    team?.playerIds.push(id);
   }
 }
 
@@ -500,7 +495,13 @@ interface StackState {
    * for both there. When it doesn't, nothing is moved and this returns
    * false so the caller can tell the user there's no space.
    */
-  movePlayerBetweenStacks: (fromStackId: string, playerId: string, toStackId: string) => boolean;
+  /** `preferTeam`: the destination team to seat into when it has room (the empty slot the user tapped); otherwise the usual team1-then-team2 placement. */
+  movePlayerBetweenStacks: (
+    fromStackId: string,
+    playerId: string,
+    toStackId: string,
+    preferTeam?: 1 | 2,
+  ) => boolean;
   /** Moves a player out of an existing stack and into a brand-new stack of the given type. */
   movePlayerToNewStack: (fromStackId: string, playerId: string, type?: StackType) => void;
   /** Swaps a player from stackA with a player from stackB, keeping their team positions. */
@@ -973,7 +974,7 @@ export const useStackStore = create<StackState>()(
         return pulledInIds;
       },
 
-      movePlayerBetweenStacks: (fromStackId, playerId, toStackId) => {
+      movePlayerBetweenStacks: (fromStackId, playerId, toStackId, preferTeam) => {
         let moved = true;
         set((state) => {
           const from = state.stacks.find((s) => s.id === fromStackId);
@@ -1033,6 +1034,7 @@ export const useStackStore = create<StackState>()(
           seatPlayersInStack(
             to,
             partnerStack && partnerId ? [playerId, partnerId] : [playerId],
+            preferTeam,
           );
         });
         return moved;

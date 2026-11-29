@@ -19,7 +19,7 @@ import { useQuorumStore } from "@/store/quorumStore";
 import { useSessionStore } from "@/store/sessionStore";
 import { useSettingsStore } from "@/store/settingsStore";
 import { useStackStore } from "@/store/stackStore";
-import { Player, PlayerRating, Stack } from "@/types";
+import { PlayerSlot, Player, PlayerRating, Stack } from "@/types";
 import { announceMatch } from "@/utils/announcer";
 import { getStackGroup } from "@/utils/groupQueue";
 import { averagePlayerWaitMs } from "@/utils/matchLog";
@@ -201,6 +201,8 @@ export default function StackScreen() {
     targetPlayerId: string;
   } | null>(null);
   const [pairMoveNoSpace, setPairMoveNoSpace] = useState(false);
+  // Why a drag-and-drop was refused (locked pair, quorum); null = no notice.
+  const [dropNotice, setDropNotice] = useState<string | null>(null);
   const [noSwapCandidates, setNoSwapCandidates] = useState(false);
   const [lockedOutsideQuorum, setLockedOutsideQuorum] = useState<
     { playerId: string; playerName: string; partnerName: string }[] | null
@@ -432,14 +434,20 @@ export default function StackScreen() {
     );
   };
 
-  const handleMoveToStack = (toStackId: string) => {
+  /** `team` is set when the user tapped a specific empty slot; otherwise the store picks the seat. */
+  const handleMoveToStack = (toStackId: string, team?: 1 | 2) => {
     if (!moveToStackDialog) return;
     const { fromStackId, playerId } = moveToStackDialog;
 
     if (isPairedMove(playerId)) {
       // Pair-aware move — the store aborts (and we surface an error) if
       // there's no room for both partners on one team of the destination.
-      const moved = movePlayerBetweenStacks(fromStackId, playerId, toStackId);
+      const moved = movePlayerBetweenStacks(
+        fromStackId,
+        playerId,
+        toStackId,
+        team,
+      );
       setMoveToStackDialog(null);
       if (!moved) setPairMoveNoSpace(true);
       return;
@@ -448,7 +456,7 @@ export default function StackScreen() {
     // Only reachable when the destination has an open seat — full stacks
     // require picking a specific player to swap with instead (see
     // handleSelectSwapTarget), so this is a direct, unambiguous move.
-    movePlayerBetweenStacks(fromStackId, playerId, toStackId);
+    movePlayerBetweenStacks(fromStackId, playerId, toStackId, team);
     setMoveToStackDialog(null);
   };
 
@@ -574,6 +582,47 @@ export default function StackScreen() {
     ? canAutoFillQueue("advanced")
     : false;
 
+  /**
+   * A player was dragged onto another seat. Empty seat = move there, player =
+   * swap. Same rules as the menu actions: locked players don't switch teams
+   * or get swapped (a pair is never split), a locked partner travels along on
+   * a move to another stack, and quorum stacks don't trade players.
+   */
+  const handlePlayerDrop = (from: PlayerSlot, to: PlayerSlot) => {
+    const playerId = from.playerId;
+    if (!playerId) return;
+    const sameStack = from.containerId === to.containerId;
+    if (sameStack && from.team === to.team) return; // same team: nothing changes
+    const lockedName = [playerId, to.playerId]
+      .filter((id): id is string => !!id && isPlayerLocked(id))
+      .map(getPlayerName)[0];
+
+    if (sameStack) {
+      if (lockedName) {
+        setDropNotice(`${lockedName} is lock-paired, so they stay on their partner's team.`);
+        return;
+      }
+      if (to.playerId) swapPlayersBetweenTeams(from.containerId, playerId, to.playerId);
+      else movePlayerBetweenTeams(from.containerId, playerId);
+      return;
+    }
+
+    if (isStackQuorum(from.containerId) || isStackQuorum(to.containerId)) {
+      setDropNotice("Players in a quorum stack stay together, so they can't be moved to or from another stack.");
+      return;
+    }
+    if (to.playerId) {
+      if (lockedName) {
+        setDropNotice(`${lockedName} is lock-paired, so a swap would split the pair. Drag onto an empty slot instead.`);
+        return;
+      }
+      swapPlayersBetweenStacks(from.containerId, playerId, to.containerId, to.playerId);
+      return;
+    }
+    const moved = movePlayerBetweenStacks(from.containerId, playerId, to.containerId, to.team);
+    if (!moved) setPairMoveNoSpace(true);
+  };
+
   const renderStackCard = (item: Stack) => (
     <StackCard
       stack={item}
@@ -594,6 +643,7 @@ export default function StackScreen() {
       onPlayerPress={(playerId, team) =>
         handlePlayerPress(item.id, playerId, team)
       }
+      onPlayerDrop={handlePlayerDrop}
     />
   );
 
@@ -889,6 +939,13 @@ export default function StackScreen() {
         destructive={false}
         onConfirm={confirmPendingSwap}
         onDismiss={() => setPendingSwap(null)}
+      />
+
+      <AlertDialog
+        visible={!!dropNotice}
+        title="Can't Move There"
+        message={dropNotice ?? ""}
+        onDismiss={() => setDropNotice(null)}
       />
 
       <AlertDialog

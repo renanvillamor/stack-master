@@ -1,4 +1,9 @@
 import { useIsSmallDevice } from "@/hooks/useResponsiveColumns";
+import {
+  DropHandler,
+  useDragAwarePress,
+} from "@/components/dnd/DragDropProvider";
+import DragSlot from "@/components/dnd/DragSlot";
 import { Court, PlayerRating } from "@/types";
 import { differenceInMinutes } from "date-fns";
 import React, { useEffect, useState } from "react";
@@ -53,9 +58,13 @@ interface CourtCardProps {
   onAnnounce?: (() => void) | null;
   /** Guest-viewer mode: hides the more-menu and END GAME button entirely instead of just disabling them. */
   readOnly?: boolean;
+  /** Id of the stack playing on this court; needed for dragging its players. */
+  stackId?: string;
+  /** Long-press drag of a player onto a player of the other team or another court. Omit to disable dragging. */
+  onPlayerDrop?: DropHandler;
 }
 
-function PlayerRow({
+function PlayerRowContent({
   player,
   accentColor,
   isLocked,
@@ -156,6 +165,33 @@ function PlayerRow({
   );
 }
 
+/** One seat in a running game, draggable onto any other seat (players are always swapped). */
+function PlayerRow({
+  stackId,
+  team,
+  index,
+  onPlayerDrop,
+  ...rest
+}: React.ComponentProps<typeof PlayerRowContent> & {
+  stackId?: string;
+  team: 1 | 2;
+  index: number;
+  onPlayerDrop?: DropHandler;
+}) {
+  const onPress = useDragAwarePress(rest.onPress);
+  return (
+    <DragSlot
+      scope="court"
+      slot={{ containerId: stackId ?? "", team, index, playerId: rest.player.id }}
+      label={rest.player.name}
+      color={rest.accentColor}
+      onDrop={stackId ? onPlayerDrop : undefined}
+    >
+      <PlayerRowContent {...rest} onPress={onPress} />
+    </DragSlot>
+  );
+}
+
 function EmptyPlayerSlot() {
   const theme = useTheme();
   return (
@@ -204,6 +240,8 @@ export default function CourtCard({
   isPlayerLocked,
   onAnnounce,
   readOnly = false,
+  stackId,
+  onPlayerDrop,
 }: CourtCardProps) {
   const theme = useTheme();
   const hasGame = !!team1Players && !!team2Players;
@@ -302,9 +340,13 @@ export default function CourtCard({
               Team 1
             </Text>
             {hasGame && team1Players!.length > 0 ? (
-              team1Players!.map((p) => (
+              team1Players!.map((p, i) => (
                 <PlayerRow
                   key={p.id}
+                  stackId={stackId}
+                  team={1}
+                  index={i}
+                  onPlayerDrop={readOnly ? undefined : onPlayerDrop}
                   player={p}
                   accentColor={TEAM1_COLOR}
                   isLocked={isPlayerLocked?.(p.id)}
@@ -385,9 +427,13 @@ export default function CourtCard({
               Team 2
             </Text>
             {hasGame && team2Players!.length > 0 ? (
-              team2Players!.map((p) => (
+              team2Players!.map((p, i) => (
                 <PlayerRow
                   key={p.id}
+                  stackId={stackId}
+                  team={2}
+                  index={i}
+                  onPlayerDrop={readOnly ? undefined : onPlayerDrop}
                   player={p}
                   accentColor={TEAM2_COLOR}
                   isLocked={isPlayerLocked?.(p.id)}

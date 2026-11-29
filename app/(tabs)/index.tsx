@@ -20,7 +20,7 @@ import { useQuorumStore } from "@/store/quorumStore";
 import { useSessionStore } from "@/store/sessionStore";
 import { useSettingsStore } from "@/store/settingsStore";
 import { useStackStore } from "@/store/stackStore";
-import { Court, Player, Stack } from "@/types";
+import { Court, Player, PlayerSlot, Stack } from "@/types";
 import { announceMatch } from "@/utils/announcer";
 import { nextCourtName } from "@/utils/courtName";
 import { checkQuorumsForPlayers } from "@/utils/quorum";
@@ -47,6 +47,7 @@ export default function CourtScreen() {
     returnStackToQueue,
     assignCourtToStack,
     swapPlayersBetweenTeams,
+    swapPlayersBetweenStacks,
   } = useStackStore();
   const { players, updatePlayerStatus, recordGameResult } = usePlayerStore();
   const { getQuorumForStack, removeQuorum } = useQuorumStore();
@@ -80,6 +81,8 @@ export default function CourtScreen() {
     candidates: string[];
   } | null>(null);
   const [noSwapCandidates, setNoSwapCandidates] = useState(false);
+  // Why a drag-and-drop swap was refused (locked pair, quorum); null = none.
+  const [dropNotice, setDropNotice] = useState<string | null>(null);
   const [historyPlayer, setHistoryPlayer] = useState<Player | null>(null);
 
   const role = useSessionStore((s) => s.role);
@@ -298,6 +301,34 @@ export default function CourtScreen() {
     },
   ];
 
+  /**
+   * A player was dragged onto another player: swap them, within one court
+   * (across its teams) or between two courts' running games. Seats in a game
+   * are always full, so there's no "move" case. Locked players aren't swapped
+   * (it would split the pair) and quorum games keep their four.
+   */
+  const handlePlayerDrop = (from: PlayerSlot, to: PlayerSlot) => {
+    if (!from.playerId || !to.playerId) return;
+    const sameCourt = from.containerId === to.containerId;
+    if (sameCourt && from.team === to.team) return; // teammates: nothing changes
+    const lockedName = [from.playerId, to.playerId]
+      .filter((id) => isPlayerLocked(id))
+      .map(getPlayerName)[0];
+    if (lockedName) {
+      setDropNotice(`${lockedName} is lock-paired, so a swap would split the pair.`);
+      return;
+    }
+    if (sameCourt) {
+      swapPlayersBetweenTeams(from.containerId, from.playerId, to.playerId);
+      return;
+    }
+    if (getQuorumForStack(from.containerId) || getQuorumForStack(to.containerId)) {
+      setDropNotice("A quorum's four players play together, so they can't be swapped with another court.");
+      return;
+    }
+    swapPlayersBetweenStacks(from.containerId, from.playerId, to.containerId, to.playerId);
+  };
+
   const handleAdd = () => {
     setEditingCourt(null);
     setModalVisible(true);
@@ -431,6 +462,8 @@ export default function CourtScreen() {
                 onPlayerPress={(playerId, team) =>
                   handlePlayerPress(item.id, playerId, team)
                 }
+                stackId={activeStack?.id}
+                onPlayerDrop={handlePlayerDrop}
               />
             </View>
           );
@@ -533,6 +566,13 @@ export default function CourtScreen() {
         player={historyPlayer}
         getPlayerName={getPlayerName}
         onDismiss={() => setHistoryPlayer(null)}
+      />
+
+      <AlertDialog
+        visible={!!dropNotice}
+        title="Can't Swap"
+        message={dropNotice ?? ""}
+        onDismiss={() => setDropNotice(null)}
       />
 
       <AlertDialog

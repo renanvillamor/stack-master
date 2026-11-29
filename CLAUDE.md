@@ -74,6 +74,9 @@ components/
   team/
     TeamManagementModal.tsx        # Persistent "team roster" (separate from live players) used to seed a new session
     TeamMemberFormModal.tsx        # Add/edit team roster member(s)
+  dnd/
+    DragDropProvider.tsx         # App-root drag layer: seat registry, hit-testing, floating name chip, tap suppression after a drop
+    DragSlot.tsx                 # One seat on a Stack/Court card: long-press-draggable (occupied) + drop target
   session/
     GuestSessionBanner.tsx         # Guest's only exit from a joined session (Player/Settings tabs are hidden to them); also hosts the Switch Host claim dialog + "Host Switched" notice
     HostTransferCodeDialog.tsx     # Switch Host, host side: shows the 4-digit code the chosen guest must enter
@@ -309,7 +312,7 @@ See "Session Sync" below for the full host/guest architecture.
 - **`removeStack(id)`** — deletes and returns the stack (caller frees the players).
 - **`movePlayerBetweenTeams` / `swapPlayersBetweenTeams`** — within one stack.
 - **`removeSinglePlayerFromStack(stackId, playerId)`** — removes the player (and their locked partner if also queued elsewhere), deletes the stack if left empty (a stale empty stack would otherwise be silently picked up as "oldest" later — always delete on empty, never leave a hollow stack behind), returns every id actually removed.
-- **`movePlayerBetweenStacks(fromStackId, playerId, toStackId)`** — moves a player (and locked partner) to another stack; **aborts entirely (returns `false`) if the destination can't fit the pair together** rather than splitting them.
+- **`movePlayerBetweenStacks(fromStackId, playerId, toStackId, preferTeam?)`** — moves a player (and locked partner) to another stack; **aborts entirely (returns `false`) if the destination can't fit the pair together** rather than splitting them.
 - **`movePlayerToNewStack(fromStackId, playerId, type?)`** — pulls a player (+ locked partner) out into a fresh stack.
 - **`swapPlayersBetweenStacks`** — swaps two players (from different stacks) in place, preserving team position.
 - **`processGameResult(gameStackId, winnerIds, loserIds, shuffle)`** — the single atomic action that ends a game: removes the game stack, then re-queues winners/losers. Rules, in priority order:
@@ -410,7 +413,7 @@ Manages the queue of unassigned stacks.
 - **⋮ stack menu**: Set as Up Next / Unpin (`setPinnedStack`) · Mark as Quorum / Remove Quorum (only enabled when the stack is full; see below) · Clear Stack (confirm — removes all 4 players, marks `"Available"`, `removeQuorumForStack`).
 - **Mark as Quorum**: blocked with an alert if `findLockedOutsideQuorum` finds a conflict, or if any of the 4 is already in another quorum; otherwise `createQuorum(playerIds, stackId)`.
 - **Tap a player avatar** → Switch Team / Match History (`PlayerMatchHistoryDialog`, same as the Player tab) / Move to Stack / Remove from Stack (the latter two disabled if the stack is a quorum's stack).
-  - **Move to Stack** (`MoveToStackDialog`, lists non-quorum queued stacks excluding the source): if the player has a locked partner queued elsewhere, uses the pair-aware `movePlayerBetweenStacks` (shows an alert if there's no room for both); otherwise moves directly if there's room, or opens a cross-stack swap (`PlayerPickerDialog` → `swapPlayersBetweenStacks`) if the destination is full. "New Stack" preserves the source stack's `type`.
+  - **Move to Stack** (`MoveToStackDialog`, lists non-quorum queued stacks excluding the source): if the player has a locked partner queued elsewhere, uses the pair-aware `movePlayerBetweenStacks` (shows an alert if there's no room for both); otherwise moves directly if there's room, or opens a cross-stack swap (`PlayerPickerDialog` → `swapPlayersBetweenStacks`) if the destination is full. "New Stack" preserves the source stack's `type`. Empty slots in the dialog read "+ Place here" in the team color. Tapping one passes that team to `movePlayerBetweenStacks(from, player, to, preferTeam)`, so the player lands on exactly that team. A whole-card tap keeps the usual team1-then-team2 placement. For a locked pair, `preferTeam` is used when both fit on it; otherwise the pair goes wherever it fits together, never split.
   - **Remove from Stack**: confirm dialog (warns if a locked partner will also be removed) → `removeSinglePlayerFromStack`, mark removed ids `"Available"`.
 - **Move to Court** (per-card, enabled only when full): 0 courts → auto-creates "Court 1" and assigns immediately; exactly 1 available court → assigns immediately, skipping the picker; otherwise `CourtPickerModal`. On selection: `assignCourtToStack` + mark all 4 players `"Playing"`, then announce the match with the chosen court's name if `matchAnnouncer` is on.
 - **Announce** (bullhorn `IconButton` to the left of Move to Court, rendered only when `matchAnnouncer` is on, enabled only when full): speaks the stack's call-out naming the first free court (`availableCourts[0]`), or "next available court" if every court is busy. Doesn't move the stack or change any statuses.
@@ -468,6 +471,15 @@ Off by default (`settingsStore.matchAnnouncer`). When off, nothing is spoken and
 - a match is auto-announced whenever a stack is put on a court: the Stack screen's Move to Court (`handleCourtSelect`) and the Court screen's post-game `NextStackPromptDialog` confirm. Moving an already-running game to another court (court ⋮ → Move to Court) is **not** announced.
 
 Speech runs only on the device it's enabled on; guests never hear it (their read-only `StackCard`s don't get `onAnnounce`). `expo-speech` is a native module, so adding it required a native rebuild (dev client and release APK).
+
+### Drag and drop (Stack and Court screens)
+
+Long-press a player (~350 ms) and drag them onto another seat. A quick tap still opens the row's menu. `DragDropProvider` (mounted in `app/_layout.tsx`) keeps a registry of seats. Every `DragSlot` registers itself with a `DragScope` (`"stack"` / `"court"`) and a `PlayerSlot` (`containerId` = stack id, `team`, `index`, `playerId?`). On drag start it measures every seat of that scope in window coordinates (lists may have scrolled), then hit-tests the finger against them. The source seat dims, the hovered seat gets a dashed team-color outline, and a floating chip with the player's name follows the finger. Its position is an `Animated.ValueXY`, so moving it doesn't re-render. The drag gesture is `Gesture.Pan().activateAfterLongPress()` from react-native-gesture-handler (`runOnJS`). The finger lifting at the end of a drag also reaches the row's own tap handler, so the provider suppresses taps for 500 ms after a drag (`useDragAwarePress`). Without that, a drop opens the action menu of whoever now sits in the source seat.
+
+What a drop does is decided by the screen's `onPlayerDrop` (`StackCard`/`CourtCard` prop; guests' read-only cards don't get it):
+- **Stack screen** (`handlePlayerDrop` in `stack.tsx`): same stack, other team → `movePlayerBetweenTeams` (empty seat) or `swapPlayersBetweenTeams`. Another stack → `movePlayerBetweenStacks(…, to.team)` (empty seat; a locked partner comes along, or it's refused if they can't sit together) or `swapPlayersBetweenStacks`. Refused, with a "Can't Move There" notice: a locked player switching teams or being swapped (it would split the pair), and any move to or from a quorum stack.
+- **Court screen** (`handlePlayerDrop` in `index.tsx`): seats in a game are always full, so every drop swaps, either across teams on one court (`swapPlayersBetweenTeams`) or between two courts' games (`swapPlayersBetweenStacks`). Locked players and quorum games are refused with a "Can't Swap" notice. Statuses don't change (everyone stays Playing) and `gameStartedAt` is kept.
+- Known limit: the list doesn't auto-scroll while dragging, so the target seat has to be on screen.
 
 ### Landscape & columns
 

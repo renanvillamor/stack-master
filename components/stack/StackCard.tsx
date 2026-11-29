@@ -1,5 +1,10 @@
 import { useIsSmallDevice } from "@/hooks/useResponsiveColumns";
-import { PlayerRating, Stack } from "@/types";
+import {
+  DropHandler,
+  useDragAwarePress,
+} from "@/components/dnd/DragDropProvider";
+import DragSlot from "@/components/dnd/DragSlot";
+import { PlayerRating, PlayerSlot, Stack } from "@/types";
 import { formatLastPlayed } from "@/utils/time";
 import { differenceInHours, differenceInMinutes } from "date-fns";
 import React, { useEffect, useState } from "react";
@@ -46,6 +51,8 @@ interface StackCardProps {
   /** Speaks this stack's match call-out. The button only renders when provided (Match Announcer setting on). */
   onAnnounce?: () => void;
   onPlayerPress?: (playerId: string, team: 1 | 2) => void;
+  /** Long-press drag of a player onto another seat (any stack card on the Stack screen). Omit to disable dragging. */
+  onPlayerDrop?: DropHandler;
   /** Guest-viewer mode: hides the more-menu and Move to Court button entirely instead of just disabling them. */
   readOnly?: boolean;
 }
@@ -93,8 +100,30 @@ function formatElapsed(iso: string): string {
   return days === 1 ? "1 day ago" : `${days} days ago`;
 }
 
+/** One seat: the row below, made draggable/droppable when the card allows it. */
+function PlayerAvatar(
+  props: React.ComponentProps<typeof PlayerAvatarContent> & {
+    slot: PlayerSlot;
+    onPlayerDrop?: DropHandler;
+  },
+) {
+  const { slot, onPlayerDrop, ...rest } = props;
+  const onPress = useDragAwarePress(rest.onPress);
+  return (
+    <DragSlot
+      scope="stack"
+      slot={slot}
+      label={rest.playerId ? rest.getPlayerName(rest.playerId) : undefined}
+      color={rest.accentColor}
+      onDrop={onPlayerDrop}
+    >
+      <PlayerAvatarContent {...rest} onPress={onPress} />
+    </DragSlot>
+  );
+}
+
 /** Coloured circle with account icon or a dashed empty circle */
-function PlayerAvatar({
+function PlayerAvatarContent({
   playerId,
   getPlayerName,
   getPlayerRating,
@@ -117,31 +146,65 @@ function PlayerAvatar({
   const isSmallDevice = useIsSmallDevice();
 
   if (!playerId) {
-    return (
+    // Same two-line shape as an occupied seat (name line + the small
+    // rating/last-played line, kept invisible) so a stack with empty seats
+    // is exactly as tall as a full one.
+    const emptyCircle = (
+      <View
+        style={{
+          width: 30,
+          height: 30,
+          borderRadius: 15,
+          borderWidth: 1.5,
+          borderColor: theme.colors.outline,
+          borderStyle: "dashed",
+        }}
+      />
+    );
+    const emptyLabel = (
+      <Text
+        variant="bodyMedium"
+        style={{ color: theme.colors.outline, fontStyle: "italic" }}
+      >
+        Empty
+      </Text>
+    );
+    const detailSpacer = (
+      <Text
+        // Bold like the rating text it stands in for (bold measures a hair taller).
+        style={{ fontSize: 11, fontWeight: "700", opacity: 0 }}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        {" "}
+      </Text>
+    );
+    return isSmallDevice ? (
+      <View
+        style={{ gap: 2, paddingVertical: 2, paddingHorizontal: 2, opacity: 0.4 }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {emptyCircle}
+          {emptyLabel}
+        </View>
+        {detailSpacer}
+      </View>
+    ) : (
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
           gap: 8,
+          paddingVertical: 2,
+          paddingHorizontal: 2,
           opacity: 0.4,
         }}
       >
-        <View
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: 15,
-            borderWidth: 1.5,
-            borderColor: theme.colors.outline,
-            borderStyle: "dashed",
-          }}
-        />
-        <Text
-          variant="bodySmall"
-          style={{ color: theme.colors.outline, fontStyle: "italic" }}
-        >
-          Empty
-        </Text>
+        {emptyCircle}
+        <View style={{ flex: 1, gap: 2 }}>
+          {emptyLabel}
+          {detailSpacer}
+        </View>
       </View>
     );
   }
@@ -313,6 +376,7 @@ export default function StackCard({
   onMoveToCourt,
   onAnnounce,
   onPlayerPress,
+  onPlayerDrop,
   readOnly = false,
 }: StackCardProps) {
   const theme = useTheme();
@@ -532,6 +596,13 @@ export default function StackCard({
               )}
             </View>
             <PlayerAvatar
+              slot={{
+                containerId: stack.id,
+                team: 1,
+                index: 0,
+                playerId: stack.team1.playerIds[0],
+              }}
+              onPlayerDrop={readOnly ? undefined : onPlayerDrop}
               playerId={stack.team1.playerIds[0]}
               getPlayerName={getPlayerName}
               getPlayerRating={getPlayerRating}
@@ -550,6 +621,13 @@ export default function StackCard({
               }
             />
             <PlayerAvatar
+              slot={{
+                containerId: stack.id,
+                team: 1,
+                index: 1,
+                playerId: stack.team1.playerIds[1],
+              }}
+              onPlayerDrop={readOnly ? undefined : onPlayerDrop}
               playerId={stack.team1.playerIds[1]}
               getPlayerName={getPlayerName}
               getPlayerRating={getPlayerRating}
@@ -653,6 +731,13 @@ export default function StackCard({
               )}
             </View>
             <PlayerAvatar
+              slot={{
+                containerId: stack.id,
+                team: 2,
+                index: 0,
+                playerId: stack.team2.playerIds[0],
+              }}
+              onPlayerDrop={readOnly ? undefined : onPlayerDrop}
               playerId={stack.team2.playerIds[0]}
               getPlayerName={getPlayerName}
               getPlayerRating={getPlayerRating}
@@ -671,6 +756,13 @@ export default function StackCard({
               }
             />
             <PlayerAvatar
+              slot={{
+                containerId: stack.id,
+                team: 2,
+                index: 1,
+                playerId: stack.team2.playerIds[1],
+              }}
+              onPlayerDrop={readOnly ? undefined : onPlayerDrop}
               playerId={stack.team2.playerIds[1]}
               getPlayerName={getPlayerName}
               getPlayerRating={getPlayerRating}
@@ -734,7 +826,12 @@ export default function StackCard({
                 mode={isFull ? "contained" : "outlined"}
                 icon="map-marker-plus-outline"
                 onPress={onMoveToCourt}
-                style={{ flex: 1 }}
+                // The outlined (not-full) variant has a 1px border; give the
+                // contained one an invisible one so both cards are equally tall.
+                style={[
+                  { flex: 1 },
+                  isFull && { borderWidth: 1, borderColor: "transparent" },
+                ]}
                 disabled={!isFull}
                 testID={`stack-card-move-to-court-${stack.id}`}
               >

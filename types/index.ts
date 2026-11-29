@@ -136,6 +136,20 @@ export interface ReclubImportFile {
   label: string;
 }
 
+// ─── Drag and drop ───────────────────────────────────────────────────────────
+
+/** Which screen a drag belongs to; drops only land on targets of the same scope. */
+export type DragScope = "stack" | "court";
+
+/** One seat on a stack/court card, as a drag source or drop target. `playerId` is absent for an empty seat. */
+export interface PlayerSlot {
+  /** The stack occupying the seat (on the Court screen, the court's running game). */
+  containerId: string;
+  team: 1 | 2;
+  index: number;
+  playerId?: string;
+}
+
 // ─── Session Sync ────────────────────────────────────────────────────────────
 
 export type SessionRole = "host" | "guest" | null;

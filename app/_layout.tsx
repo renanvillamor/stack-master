@@ -1,3 +1,4 @@
+import { DragDropProvider } from "@/components/dnd/DragDropProvider";
 import { useAppUpdateStore } from "@/store/appUpdateStore";
 import { useSessionStore } from "@/store/sessionStore";
 import { lightTheme } from "@/theme";
@@ -48,9 +49,13 @@ export default function RootLayout() {
         <ThemeProvider theme={lightTheme}>
           <BottomSheetModalProvider>
             <PaperProvider theme={lightTheme}>
-              <Stack screenOptions={{ headerShown: false }}>
-                <Stack.Screen name="(tabs)" />
-              </Stack>
+              {/* Player drag-and-drop layer (Stack/Court screens); its floating
+                  chip draws above every screen. */}
+              <DragDropProvider>
+                <Stack screenOptions={{ headerShown: false }}>
+                  <Stack.Screen name="(tabs)" />
+                </Stack>
+              </DragDropProvider>
             </PaperProvider>
           </BottomSheetModalProvider>
         </ThemeProvider>

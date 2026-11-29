@@ -33,8 +33,12 @@ interface MoveToStackDialogProps {
   getPlayerName: (id: string) => string;
   getPlayerRating: (id: string) => PlayerRating;
   isPlayerLocked?: (id: string) => boolean;
-  /** Whole-card tap: moves the player directly into a stack with room (or a paired move). */
-  onSelectStack: (stackId: string) => void;
+  /**
+   * Moves the player into a stack with room (or a paired move). `team` is set
+   * when the user tapped a specific empty slot, so the player lands on that
+   * team; a whole-card tap leaves it to the store's usual placement.
+   */
+  onSelectStack: (stackId: string, team?: 1 | 2) => void;
   /** Tapping a specific occupied, unlocked player in a full stack: swap the moving player in for that player. */
   onSelectSwapTarget: (stackId: string, targetPlayerId: string) => void;
   /** Moves the player into a brand-new stack instead of an existing one. */
@@ -63,7 +67,11 @@ function PlayerRow({
   getPlayerName: (id: string) => string;
   getPlayerRating: (id: string) => PlayerRating;
   isLocked?: boolean;
-  /** Present only when this row is a valid swap target (occupied, unlocked, target stack full). */
+  /**
+   * Occupied row: present only when it's a valid swap target (unlocked,
+   * target stack full). Empty slot: present when the player can be placed
+   * there directly.
+   */
   onPress?: () => void;
   testID?: string;
 }) {
@@ -75,13 +83,19 @@ function PlayerRow({
   const avatarSize = isSmallDevice ? 24 : 30;
 
   if (!playerId) {
-    return (
+    // A tappable empty slot places the player right there; it's drawn in the
+    // team color with a "+" so it reads as a target, not a placeholder.
+    const placeable = !!onPress;
+    const slotColor = placeable ? accentColor : theme.colors.outline;
+    const slot = (
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
           gap: 8,
-          opacity: 0.4,
+          paddingVertical: 2,
+          paddingHorizontal: 2,
+          opacity: placeable ? 1 : 0.4,
         }}
       >
         <View
@@ -90,17 +104,40 @@ function PlayerRow({
             height: avatarSize,
             borderRadius: avatarSize / 2,
             borderWidth: 1.5,
-            borderColor: theme.colors.outline,
+            borderColor: slotColor,
             borderStyle: "dashed",
+            alignItems: "center",
+            justifyContent: "center",
           }}
-        />
+        >
+          {placeable && (
+            <Icon source="plus" size={isSmallDevice ? 14 : 16} color={slotColor} />
+          )}
+        </View>
         <Text
           variant="bodySmall"
-          style={{ color: theme.colors.outline, fontStyle: "italic" }}
+          style={{
+            color: slotColor,
+            fontStyle: "italic",
+            fontWeight: placeable ? "600" : "400",
+          }}
         >
-          Empty
+          {placeable ? "Place here" : "Empty"}
         </Text>
       </View>
+    );
+    if (!placeable) return slot;
+    return (
+      <TouchableRipple
+        onPress={onPress}
+        borderless
+        style={{ borderRadius: 8 }}
+        rippleColor={accentColor + "30"}
+        accessibilityLabel="Place the player in this empty slot"
+        testID={testID}
+      >
+        {slot}
+      </TouchableRipple>
     );
   }
 
@@ -266,13 +303,21 @@ export default function MoveToStackDialog({
                   // user must tap the specific player to swap with instead of
                   // the whole card.
                   const requiresSwapPick = isFull && !pairedMove;
-                  const swapRowProps = (playerId?: string) =>
-                    requiresSwapPick && playerId && !isPlayerLocked?.(playerId)
+                  // Occupied rows of a full stack are swap targets; empty
+                  // slots (only in stacks with room) place the player on
+                  // that exact team.
+                  const swapRowProps = (playerId: string | undefined, team: 1 | 2) =>
+                    !playerId
                       ? {
-                          onPress: () => onSelectSwapTarget(s.id, playerId),
-                          testID: `move-to-stack-player-${playerId}`,
+                          onPress: () => onSelectStack(s.id, team),
+                          testID: `move-to-stack-slot-${s.id}-team${team}`,
                         }
-                      : {};
+                      : requiresSwapPick && !isPlayerLocked?.(playerId)
+                        ? {
+                            onPress: () => onSelectSwapTarget(s.id, playerId),
+                            testID: `move-to-stack-player-${playerId}`,
+                          }
+                        : {};
 
                   return (
                     <Card
@@ -417,7 +462,7 @@ export default function MoveToStackDialog({
                                   ? isPlayerLocked?.(s.team1.playerIds[0])
                                   : false
                               }
-                              {...swapRowProps(s.team1.playerIds[0])}
+                              {...swapRowProps(s.team1.playerIds[0], 1)}
                             />
                             <PlayerRow
                               playerId={s.team1.playerIds[1]}
@@ -429,7 +474,7 @@ export default function MoveToStackDialog({
                                   ? isPlayerLocked?.(s.team1.playerIds[1])
                                   : false
                               }
-                              {...swapRowProps(s.team1.playerIds[1])}
+                              {...swapRowProps(s.team1.playerIds[1], 1)}
                             />
                           </View>
 
@@ -505,7 +550,7 @@ export default function MoveToStackDialog({
                                   ? isPlayerLocked?.(s.team2.playerIds[0])
                                   : false
                               }
-                              {...swapRowProps(s.team2.playerIds[0])}
+                              {...swapRowProps(s.team2.playerIds[0], 2)}
                             />
                             <PlayerRow
                               playerId={s.team2.playerIds[1]}
@@ -517,7 +562,7 @@ export default function MoveToStackDialog({
                                   ? isPlayerLocked?.(s.team2.playerIds[1])
                                   : false
                               }
-                              {...swapRowProps(s.team2.playerIds[1])}
+                              {...swapRowProps(s.team2.playerIds[1], 2)}
                             />
                           </View>
                         </View>
