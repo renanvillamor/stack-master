@@ -18,16 +18,18 @@ interface PlayerMatchHistoryDialogProps {
 }
 
 /**
- * One game from this player's side: result chip, then partner and opponents
- * on their own lines (names wrap rather than truncate on phones), with the
- * time and date stacked on the right. The player's own name is the dialog
- * title, so it isn't repeated here.
+ * One game from this player's side: result chip, then "Me / Partner" and
+ * "vs Opponent / Opponent" on their own lines (names wrap rather than truncate
+ * on phones), with the time on the right. No date: a session's games are
+ * assumed to be on one day.
  */
 function HistoryRow({
   record,
+  playerName,
   getPlayerName,
 }: {
   record: MatchRecord;
+  playerName: string;
   getPlayerName: (id: string) => string;
 }) {
   const theme = useTheme();
@@ -37,12 +39,8 @@ function HistoryRow({
     hour: "numeric",
     minute: "2-digit",
   });
-  const dateStr = date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
 
-  const teammates = (record.teammateIds ?? []).map(getPlayerName).join(" / ");
+  const myTeam = [playerName, ...(record.teammateIds ?? []).map(getPlayerName)].join(" / ");
   const opponents = (record.opponentIds ?? []).map(getPlayerName).join(" / ");
 
   return (
@@ -71,12 +69,9 @@ function HistoryRow({
         {isWin ? "WIN" : "LOSS"}
       </Chip>
       <View style={{ flex: 1, gap: 2 }}>
-        {!!teammates && (
-          <Text variant="bodyMedium" style={{ color: theme.colors.onSurface }}>
-            <Text style={{ color: theme.colors.onSurfaceVariant }}>with </Text>
-            {teammates}
-          </Text>
-        )}
+        <Text variant="bodyMedium" style={{ color: theme.colors.onSurface }}>
+          {myTeam}
+        </Text>
         {!!opponents && (
           <Text variant="bodyMedium" style={{ color: theme.colors.onSurface }}>
             <Text style={{ color: theme.colors.onSurfaceVariant }}>vs </Text>
@@ -84,17 +79,9 @@ function HistoryRow({
           </Text>
         )}
       </View>
-      <View style={{ alignItems: "flex-end" }}>
-        <Text variant="labelSmall" style={{ color: theme.colors.onSurface }}>
-          {timeStr}
-        </Text>
-        <Text
-          variant="labelSmall"
-          style={{ color: theme.colors.onSurfaceVariant }}
-        >
-          {dateStr}
-        </Text>
-      </View>
+      <Text variant="labelSmall" style={{ color: theme.colors.onSurface }}>
+        {timeStr}
+      </Text>
     </View>
   );
 }
@@ -221,7 +208,11 @@ export default function PlayerMatchHistoryDialog({
               style={{ maxHeight: 240 }}
               ItemSeparatorComponent={() => <Divider />}
               renderItem={({ item }) => (
-                <HistoryRow record={item} getPlayerName={getPlayerName} />
+                <HistoryRow
+                  record={item}
+                  playerName={player.name}
+                  getPlayerName={getPlayerName}
+                />
               )}
             />
           )}

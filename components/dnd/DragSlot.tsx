@@ -54,6 +54,8 @@ export default function DragSlot({
           { scope, key, source: slot, label: label ?? "", color, onDrop: onDrop! },
           e.absoluteX,
           e.absoluteY,
+          e.x,
+          e.y,
         ),
       )
       .onUpdate((e) => dnd.moveDrag(e.absoluteX, e.absoluteY))

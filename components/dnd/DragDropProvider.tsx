@@ -32,7 +32,8 @@ interface ActiveDrag {
 
 interface DragDropContextValue {
   registerZone: (key: string, zone: Zone) => () => void;
-  beginDrag: (drag: ActiveDrag, x: number, y: number) => void;
+  /** x/y: finger in gesture coordinates; localX/localY: finger inside the dragged seat. */
+  beginDrag: (drag: ActiveDrag, x: number, y: number, localX: number, localY: number) => void;
   moveDrag: (x: number, y: number) => void;
   endDrag: (drop: boolean) => void;
   /** Key of the seat being dragged (rendered dimmed). */
@@ -111,18 +112,35 @@ export function DragDropProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const beginDrag = useCallback((d: ActiveDrag, x: number, y: number) => {
-    active.current = d;
-    setDrag(d);
-    // Lists may have scrolled since layout, so measure every seat now.
-    for (const z of zones.current.values()) {
-      if (z.scope !== d.scope) continue;
-      z.ref.current?.measureInWindow((zx, zy, width, height) => {
-        z.rect = { x: zx, y: zy, width, height };
-      });
-    }
-    moveDrag(x, y);
-  }, [moveDrag]);
+  const beginDrag = useCallback(
+    (d: ActiveDrag, x: number, y: number, localX: number, localY: number) => {
+      active.current = d;
+      setDrag(d);
+      // Lists may have scrolled since layout, so measure every seat now.
+      // measureInWindow and the gesture's absolute coordinates can disagree on
+      // Android (status bar / edge-to-edge), which shifted every seat's hit
+      // area upward. The finger's offset inside the dragged seat is known, so
+      // measuring that seat gives the exact correction for all the others.
+      const source = zones.current.get(d.key);
+      const measureAll = (dx: number, dy: number) => {
+        for (const z of zones.current.values()) {
+          if (z.scope !== d.scope) continue;
+          z.ref.current?.measureInWindow((zx, zy, width, height) => {
+            z.rect = { x: zx + dx, y: zy + dy, width, height };
+          });
+        }
+      };
+      if (source?.ref.current) {
+        source.ref.current.measureInWindow((sx, sy) => {
+          measureAll(x - localX - sx, y - localY - sy);
+        });
+      } else {
+        measureAll(0, 0);
+      }
+      moveDrag(x, y);
+    },
+    [moveDrag],
+  );
 
   const endDrag = useCallback((drop: boolean) => {
     const d = active.current;
